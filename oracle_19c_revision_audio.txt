@@ -1,0 +1,548 @@
+=====================================================
+RÉVISION ORACLE DATABASE 19C — ADMINISTRATION
+Transcription audio — 6 chapitres complets
+=====================================================
+
+Bonjour. Cette transcription couvre l'intégralité de ton cours d'administration
+Oracle Database 19c, réparti en six chapitres. Chaque notion est expliquée
+de façon claire pour t'aider à réviser en audio. Bonne écoute.
+
+
+=======================================================
+CHAPITRE 1 — ARCHITECTURE DE LA BASE DE DONNÉES ORACLE 19c
+=======================================================
+
+Introduction.
+
+Oracle est un Système de Gestion de Base de Données Relationnelle, ou SGBDR.
+Il est capable de gérer un grand nombre de données dans un environnement
+multi-utilisateur, tout en garantissant sécurité et récupération en cas d'incident.
+
+L'architecture d'un serveur Oracle repose sur trois types de structures :
+les structures mémoire, les structures de processus, et les structures de stockage.
+
+Un système Oracle élémentaire se compose d'une instance et d'une base de données.
+
+
+--- Section 1.1 : Instance et Base de données ---
+
+La base de données correspond aux fichiers physiques stockés sur le disque.
+Elle est constituée de structures physiques ET de structures logiques.
+
+L'instance, elle, correspond à ce qui tourne en mémoire : la SGA et les processus
+d'arrière-plan. À chaque démarrage, Oracle alloue la SGA et lance les processus.
+Lorsque l'instance est démarrée, elle s'associe à une base : c'est ce qu'on appelle
+le MONTAGE de la base. Ensuite, la base peut être OUVERTE pour les utilisateurs.
+
+
+--- Section 1.2 : Connexion et Session ---
+
+Une CONNEXION est la voie de communication entre le processus utilisateur et
+l'instance Oracle. Elle peut être locale via IPC, ou distante via le réseau.
+
+Une SESSION représente l'activité d'un utilisateur spécifique connecté à l'instance.
+Elle débute à la connexion et se termine à la déconnexion.
+
+Attention : un même utilisateur peut ouvrir plusieurs sessions simultanément
+sur la même instance avec le même nom d'utilisateur.
+
+
+--- Section 1.3 : Structures Mémoire ---
+
+Première structure : la PGA — Program Global Area.
+La PGA est la mémoire PRIVÉE de chaque processus serveur.
+Elle contient : la zone de travail SQL pour les opérations comme le tri,
+les informations sur la session, les informations sur le traitement des requêtes,
+et les variables de session.
+La PGA totale de tous les processus s'appelle la PGA agrégée ou PGA de l'instance.
+
+Deuxième structure : la SGA — System Global Area.
+La SGA est une zone de mémoire PARTAGÉE par tous les processus de l'instance.
+Elle est allouée au démarrage de l'instance et libérée à l'arrêt.
+
+La SGA contient plusieurs composantes.
+
+La première est le DATABASE BUFFER CACHE.
+C'est la partie de la SGA qui contient des copies de blocs de données lus depuis
+les fichiers de données sur disque. Tous les utilisateurs partagent ce cache.
+Quand un processus cherche une donnée, il regarde d'abord dans ce cache.
+Si la donnée est trouvée, c'est un "cache hit" — accès rapide depuis la mémoire.
+Si elle n'est pas trouvée, c'est un "cache miss" — Oracle doit lire depuis le disque.
+Les tampons sont gérés par un algorithme LRU : Least Recently Used.
+
+La deuxième composante est le REDO LOG BUFFER.
+C'est un tampon CIRCULAIRE qui contient des informations sur les modifications
+apportées à la base (opérations DML, DDL).
+Ces informations permettent de RECONSTRUIRE les modifications pour la récupération.
+Le processus d'arrière-plan LGWR écrit ce tampon dans les fichiers de journalisation.
+
+La troisième composante est le SHARED POOL — pool partagé.
+Il contient : le cache de la bibliothèque, le cache du dictionnaire de données,
+le cache des résultats SQL et PL/SQL, et les structures de contrôle.
+Le dictionnaire de données est un ensemble de tables et vues contenant des
+informations de référence sur la base : ses structures, ses utilisateurs.
+Oracle consulte très fréquemment le dictionnaire pendant l'analyse des instructions SQL.
+
+Les autres pools de la SGA sont :
+Le JAVA POOL, dimensionné par JAVA_POOL_SIZE, 24 Mo par défaut.
+Le LARGE POOL, utilisé notamment en configuration serveur partagé.
+Le STREAMS POOL, dimensionné par STREAMS_POOL_SIZE, zéro par défaut.
+
+
+--- Section 1.4 : Les Processus ---
+
+Les processus Oracle se divisent en deux groupes :
+les processus UTILISATEUR qui exécutent le code des applications,
+et les processus ORACLE DATABASE : les processus serveur et les processus d'arrière-plan.
+
+Les processus SERVEUR traitent les requêtes des utilisateurs et chargent les données
+dans le Database Buffer Cache. En configuration par défaut, Oracle lance un processus
+serveur dédié par utilisateur.
+
+Voici les processus d'arrière-plan essentiels.
+
+DBWn — Database Writer Process.
+Ce processus écrit les tampons modifiés, appelés "tampons sales", depuis le
+Database Buffer Cache vers les fichiers de données sur disque.
+Un seul processus DBW0 suffit pour la plupart des systèmes.
+
+LGWR — Log Writer Process.
+Ce processus écrit les entrées du Redo Log Buffer dans les fichiers de journalisation.
+LGWR écrit dans quatre cas : lors d'un COMMIT utilisateur, quand le tampon est rempli
+au tiers, avant qu'un DBWn n'écrive sur le disque, et toutes les trois secondes.
+
+CKPT — Checkpoint Process.
+Ce processus enregistre les points de contrôle dans le fichier de contrôle et
+dans les en-têtes des fichiers de données. Ces points sont cruciaux pour la récupération.
+
+SMON — System Monitor.
+Ce processus effectue la récupération de l'instance après un arrêt anormal.
+Il effectue d'abord un ROLL FORWARD pour appliquer les transactions validées non
+enregistrées, puis un ROLL BACK pour supprimer les transactions non validées.
+Il libère aussi les segments temporaires inutilisés.
+
+PMON — Process Monitor.
+Ce processus nettoie les ressources quand un processus utilisateur disparaît
+de manière anormale : fin d'application, coupure réseau...
+Il effectue un ROLLBACK de la transaction et libère les verrous.
+Il délègue le travail au processus CLMN et aux processus CLnn.
+
+
+--- Section 1.5 : Architecture de stockage ---
+
+Les fichiers de la base de données Oracle sont les suivants.
+
+Les FICHIERS DE CONTRÔLE contiennent des informations sur la structure physique
+de la base. Ils sont ESSENTIELS : sans eux, impossible d'ouvrir la base.
+
+Les FICHIERS DE DONNÉES contiennent les données utilisateur, les métadonnées
+et le dictionnaire de données.
+
+Les FICHIERS JOURNAUX DE RÉTABLISSEMENT EN LIGNE permettent la récupération
+de la base après une panne. Ils contiennent les informations de rétablissement.
+
+Les fichiers supplémentaires importants sont :
+le FICHIER DE PARAMÈTRES qui configure l'instance au démarrage,
+le FICHIER DE MOTS DE PASSE qui permet aux comptes sysdba, sysoper et sysasm
+de se connecter à distance,
+les FICHIERS DE SAUVEGARDE pour la récupération après incident,
+et les JOURNAUX DE RÉTABLISSEMENT ARCHIVÉS qui conservent un historique continu
+des modifications et permettent la récupération de fichiers de données perdus.
+
+
+=======================================================
+CHAPITRE 2 — INSTALLATION ORACLE DATABASE 19c SUR ORACLE LINUX 8
+=======================================================
+
+L'installation se déroule en huit étapes principales.
+
+Étape 1 : Installer le package de pré-installation.
+La commande est : yum install oracle-database-preinstall-19c
+Ce package configure automatiquement les paramètres kernel, les limites système
+et crée l'utilisateur oracle avec les groupes nécessaires.
+
+Étape 2 : Définir le mot de passe de l'utilisateur oracle.
+La commande est : passwd oracle
+
+Étape 3 : Arrêter et désactiver le pare-feu.
+Les commandes sont : systemctl stop firewalld
+puis : systemctl disable firewalld
+
+Étape 4 : Créer le répertoire Oracle Home et lui attribuer les droits.
+On crée le répertoire : mkdir -p /u01/app/oracle/product/19/dbhome_1
+Puis on attribue les droits : chown -R oracle:oinstall /u01
+
+Étape 5 : Configurer les variables d'environnement.
+On se connecte en tant qu'oracle : su - oracle
+On édite le fichier bash_profile.
+Les variables essentielles sont :
+ORACLE_BASE qui vaut /u01/app/oracle
+ORACLE_HOME qui vaut ORACLE_BASE/product/19/dbhome_1
+ORACLE_SID qui identifie l'instance — par exemple cdbform
+PDB_NAME qui identifie la PDB — par exemple pdbform1
+PATH qui inclut ORACLE_HOME/bin
+LD_LIBRARY_PATH qui inclut ORACLE_HOME/lib
+
+Étape 6 : Extraire l'image d'installation dans Oracle Home.
+La commande est : unzip /software/V982063-01.zip -d $ORACLE_HOME
+
+Étape 7 : Lancer l'installeur Oracle Universal Installer.
+Il faut d'abord configurer l'affichage : export DISPLAY=:0.0 et xhost +
+Puis lancer : $ORACLE_HOME/runinstaller
+
+Étape 8 : Créer et configurer la base de données avec DBCA.
+La commande est simplement : dbca
+
+
+=======================================================
+CHAPITRE 3 — CONFIGURATION DU RÉSEAU ORACLE NET
+=======================================================
+
+--- Section 3.1 : Rôle d'Oracle Net ---
+
+Oracle Net permet à des produits Oracle situés sur des machines différentes
+de communiquer. Son objectif est de rendre le réseau TRANSPARENT pour les applications.
+Les applications n'ont besoin de connaître qu'un NOM DE SERVICE RÉSEAU, sorte d'alias,
+pour se connecter à la base souhaitée.
+Oracle Net doit être installé ET configuré côté client ET côté serveur.
+
+
+--- Section 3.2 : Méthodes de résolution de noms ---
+
+Il existe quatre méthodes de résolution de noms.
+
+La méthode LOCALE, dite Local Naming.
+Un fichier de configuration appelé tnsnames.ora, situé sur le poste client,
+effectue la résolution. C'est la méthode la plus couramment utilisée.
+
+La méthode EASY CONNECT, ou connexion simplifiée.
+La connexion utilise directement une adresse du type : hôte, deux points, port,
+barre oblique, service. Cette méthode ne nécessite aucun fichier de configuration.
+Elle est utilisable uniquement en TCP/IP. Elle est disponible depuis Oracle version 10.
+
+La méthode LDAP, ou annuaire.
+Un annuaire LDAP se charge de la résolution. Cette méthode nécessite un produit tiers.
+
+La méthode EXTERNE.
+Un produit tiers quelconque se charge de la résolution.
+
+Par défaut, Oracle Net utilise les méthodes TNSNAMES et EZCONNECT côté client.
+
+
+--- Section 3.3 : Les fichiers de configuration réseau ---
+
+Le fichier LISTENER.ORA se trouve dans $ORACLE_HOME/network/admin.
+Il configure le processus d'écoute côté serveur : protocoles, ports et bases enregistrées.
+
+Le fichier TNSNAMES.ORA contient les noms de service réseau côté client.
+Chaque entrée contient : le protocole, l'hôte, le port et le nom de service.
+
+Le fichier SQLNET.ORA contient les méthodes de résolution de noms activées.
+Le paramètre NAMES.DIRECTORY_PATH définit la liste ordonnée des méthodes.
+Exemple : NAMES.DIRECTORY_PATH égal à TNSNAMES virgule EZCONNECT.
+Attention au paramètre NAMES.DEFAULT_DOMAIN : s'il est défini, il est ajouté
+automatiquement au nom de service, ce qui peut provoquer l'erreur ORA-12154.
+
+
+--- Section 3.4 : Gestion du processus d'écoute ---
+
+L'outil NETCA est l'assistant graphique pour créer le listener.
+L'outil NETMGR est Oracle Net Manager pour configurer le listener et les noms de service.
+L'utilitaire LSNRCTL gère le listener en ligne de commande.
+
+Les commandes principales de lsnrctl sont :
+START pour démarrer le listener,
+STOP pour l'arrêter,
+STATUS pour afficher l'état, les adresses et les services enregistrés,
+SERVICES pour afficher les détails des services,
+RELOAD pour recharger la configuration sans arrêter le listener.
+
+Le port par défaut est 1521 en TCP/IP.
+Les protocoles supportés sont TCP/IP, IPC et NMP (Named Pipes).
+
+
+=======================================================
+CHAPITRE 4 — OUTILS D'ADMINISTRATION ORACLE DATABASE 19c
+=======================================================
+
+Oracle propose cinq outils d'administration principaux.
+
+Outil numéro un : SQL*Plus.
+C'est l'outil de base en ligne de commande pour exécuter des requêtes SQL
+et des tâches d'administration. Il est inclus avec chaque installation Oracle.
+
+Outil numéro deux : Oracle SQL Developer.
+C'est une application graphique gratuite pour développer et administrer.
+Elle permet d'exécuter des requêtes SQL et des scripts PL/SQL,
+de gérer les objets comme les tables et les vues,
+et d'effectuer des tâches d'administration via le panneau DBA.
+Elle nécessite Java version 1.8 minimum.
+
+Outil numéro trois : SQLcl — SQL Developer Command Line.
+C'est un outil Java en ligne de commande basé sur SQL Developer.
+Il est compatible SQL*Plus mais offre en plus :
+un éditeur plus convivial, un historique des requêtes,
+la mise en forme des résultats en HTML, XML ou JSON,
+et de nombreuses commandes supplémentaires comme ALIAS, CTAS, DDL, INFO,
+LOAD pour charger un CSV, NET pour gérer les alias de connexion,
+OERR pour les erreurs, REPEAT et TNSPING.
+
+Outil numéro quatre : Oracle Enterprise Manager Database Express.
+C'est un outil d'administration Web apparu en version Oracle 12c.
+Il permet de gérer les paramètres d'initialisation, le stockage,
+la sécurité et les performances.
+Mais ATTENTION : il ne permet PAS d'arrêter ou démarrer la base,
+ni de faire des sauvegardes, ni de gérer les objets des schémas.
+
+Outil numéro cinq : Oracle Enterprise Manager Cloud Control.
+C'est une infrastructure complète pour administrer PLUSIEURS bases de façon centralisée.
+Elle est composée d'un serveur d'application, d'un référentiel Oracle et d'agents distants.
+Elle nécessite une installation séparée.
+
+Les syntaxes SQL*Plus essentielles à retenir :
+
+Pour lancer sans connexion : sqlplus /nolog
+Pour se connecter en SYSDBA par authentification OS : sqlplus / as sysdba
+Pour se connecter avec mot de passe : sqlplus system/motdepasse@orcl
+Pour exécuter un script : @script.sql ou START script.sql
+Pour exécuter une commande OS : HOST commande (ou point d'exclamation sur Linux)
+Pour définir le service de la session : SET INSTANCE orcl
+Pour se connecter après SET INSTANCE : CONNECT / AS SYSDBA
+
+
+=======================================================
+CHAPITRE 5 — DÉMARRAGE ET ARRÊT DE LA BASE DE DONNÉES
+=======================================================
+
+--- Section 5.1 : Les trois états de démarrage ---
+
+Le démarrage d'une instance Oracle se fait en trois phases successives.
+
+PHASE 1 — NOMOUNT.
+Oracle lit le fichier de paramètres (SPFILE ou PFILE), alloue la SGA
+et démarre les processus d'arrière-plan.
+À ce stade, l'instance tourne mais aucune base n'est encore associée.
+Les vues disponibles sont : V$INSTANCE, V$SGA, V$PARAMETER, V$VERSION, V$OPTION.
+Cet état est principalement utilisé pour la création d'une nouvelle base.
+
+PHASE 2 — MOUNT.
+Oracle lit le paramètre CONTROL_FILES pour localiser et ouvrir les fichiers de contrôle.
+Une base est maintenant associée à l'instance, mais elle n'est pas ouverte.
+Seuls les utilisateurs avec le privilège SYSDBA, SYSOPER ou SYSBACKUP peuvent se connecter.
+La vue V$DATABASE devient interrogeable.
+Dans cet état, le DBA peut : renommer des fichiers, activer ou désactiver l'archivage,
+et effectuer des récupérations.
+
+PHASE 3 — OPEN.
+Oracle ouvre les fichiers de données et de journalisation, puis vérifie la cohérence.
+Si le dernier arrêt n'était pas propre, SMON effectue la récupération automatique.
+La base est maintenant accessible à tous les utilisateurs.
+Le dictionnaire de données est totalement disponible.
+
+
+--- Section 5.2 : Commandes de démarrage ---
+
+La commande STARTUP dans SQL*Plus ou SQLcl permet de démarrer l'instance.
+
+STARTUP NOMOUNT démarre l'instance sans base, pour créer une nouvelle base.
+STARTUP MOUNT monte la base pour les tâches d'administration.
+STARTUP démarre et ouvre la base normalement.
+STARTUP RESTRICT ouvre la base en mode restreint : seuls les utilisateurs
+ayant le privilège RESTRICTED SESSION peuvent se connecter.
+Pour quitter le mode restreint : ALTER SYSTEM DISABLE RESTRICTED SESSION.
+
+Pour passer d'un état à l'autre sans redémarrer :
+ALTER DATABASE MOUNT passe de NOMOUNT à MOUNT.
+ALTER DATABASE OPEN passe de MOUNT à OPEN.
+On ne peut pas passer directement de NOMOUNT à OPEN sans passer par MOUNT.
+
+Concernant le fichier de paramètres, Oracle recherche dans l'ordre :
+spfile<SID>.ora, puis spfile.ora, puis init<SID>.ora
+tous dans le répertoire $ORACLE_HOME/dbs sur Linux.
+On peut forcer l'utilisation d'un PFILE avec la clause PFILE= dans STARTUP.
+
+
+--- Section 5.3 : Commandes d'arrêt ---
+
+La commande SHUTDOWN possède quatre options.
+
+SHUTDOWN NORMAL : Oracle attend que tous les utilisateurs se déconnectent.
+Aucune nouvelle connexion n'est autorisée. Arrêt propre avec checkpoint.
+Cette méthode est souvent problématique car elle peut attendre indéfiniment.
+
+SHUTDOWN TRANSACTIONAL : Oracle attend la fin de toutes les transactions en cours.
+Aucune nouvelle transaction n'est autorisée. Arrêt propre avec checkpoint.
+Attention : peut être bloqué par une transaction qui ne se termine pas.
+
+SHUTDOWN IMMEDIATE : Oracle déconnecte tous les utilisateurs
+en effectuant un ROLLBACK des transactions en cours. Arrêt propre avec checkpoint.
+C'est la méthode recommandée pour les arrêts courants.
+
+SHUTDOWN ABORT : Oracle ferme brutalement sans ROLLBACK ni checkpoint.
+Équivalent à une poupure de courant. Une récupération automatique sera nécessaire
+au prochain démarrage. À utiliser uniquement en dernier recours.
+
+Un arrêt est toujours COMPLET. On ne peut pas s'arrêter dans un état intermédiaire.
+Pour passer d'OPEN à MOUNT, il faut arrêter complètement puis redémarrer avec STARTUP MOUNT.
+
+La colonne STATUS de V$INSTANCE indique l'état : STARTED, MOUNTED ou OPEN.
+La colonne OPEN_MODE de V$DATABASE indique : MOUNTED, READ WRITE ou READ ONLY.
+
+
+--- Section 5.4 : Automatisation ---
+
+Sur Linux, les scripts dbstart et dbshut automatisent le démarrage et l'arrêt.
+Ils consultent le fichier /etc/oratab dont le format est :
+ORACLE_SID deux points ORACLE_HOME deux points Y ou N.
+Un Y active le démarrage et l'arrêt automatique pour cette base.
+
+
+=======================================================
+CHAPITRE 6 — GESTION DE L'INSTANCE
+=======================================================
+
+--- Section 6.1 : Types de paramètres d'initialisation ---
+
+Les paramètres Oracle se divisent en deux catégories.
+
+Les PARAMÈTRES DYNAMIQUES peuvent être modifiés pendant que l'instance fonctionne,
+via les ordres ALTER SESSION ou ALTER SYSTEM, sans nécessiter de redémarrage.
+La modification peut s'appliquer au niveau de la SESSION ou du SYSTÈME.
+Au niveau système, la modification peut être IMMEDIATE ou DEFERRED (différée).
+
+Les PARAMÈTRES STATIQUES ne peuvent pas être modifiés dynamiquement.
+Il faut les modifier dans le SPFILE puis redémarrer l'instance.
+
+Pour connaître le type d'un paramètre, on consulte la vue V$PARAMETER :
+La colonne ISSES_MODIFIABLE vaut TRUE si modifiable au niveau session.
+La colonne ISSYS_MODIFIABLE vaut FALSE pour les paramètres statiques,
+IMMEDIATE pour les dynamiques immédiats, et DEFERRED pour les différés.
+
+
+--- Section 6.2 : Modifier les paramètres ---
+
+L'ordre ALTER SESSION SET modifie un paramètre pour la session courante uniquement.
+
+L'ordre ALTER SYSTEM SET modifie un paramètre au niveau système.
+Il possède une clause SCOPE importante à maîtriser.
+
+SCOPE égal MEMORY : la modification s'applique uniquement à la mémoire de l'instance.
+Elle est immédiate mais ne survit pas à un arrêt. Impossible pour les paramètres statiques.
+
+SCOPE égal SPFILE : la modification s'applique uniquement au fichier de paramètres serveur.
+Elle sera prise en compte au prochain démarrage seulement.
+C'est la SEULE option pour les paramètres statiques.
+
+SCOPE égal BOTH : la modification s'applique à la mémoire ET au SPFILE.
+Elle est immédiate ET persistante. C'est la valeur par défaut si l'instance utilise un SPFILE.
+Impossible pour les paramètres statiques.
+
+Pour réinitialiser un paramètre, on utilise ALTER SYSTEM RESET paramètre SCOPE =...
+
+Exemple pour modifier un paramètre statique avec SPFILE :
+ALTER SYSTEM SET PROCESSES = 400 SCOPE = SPFILE ;
+Puis redémarrer l'instance avec SHUTDOWN IMMEDIATE suivi de STARTUP.
+
+La clause COMMENT permet d'ajouter un commentaire visible dans V$PARAMETER
+et stocké dans le SPFILE.
+
+Les commandes SQL*Plus SHOW PARAMETERS et SHOW SPPARAMETERS affichent
+respectivement les valeurs actuelles en session et dans le SPFILE.
+
+
+--- Section 6.3 : Les vues des paramètres ---
+
+V$PARAMETER et V$PARAMETER2 donnent les valeurs des paramètres dans la SESSION courante,
+incluant les modifications faites par ALTER SESSION.
+
+V$SYSTEM_PARAMETER et V$SYSTEM_PARAMETER2 donnent les valeurs SYSTÈME actuelles.
+
+V$SPPARAMETER donne le contenu du fichier SPFILE actif.
+Cette vue est VIDE si l'instance a démarré avec un fichier de paramètres texte.
+
+Les colonnes importantes de ces vues sont :
+NAME pour le nom du paramètre,
+VALUE pour la valeur,
+DISPLAY_VALUE pour la valeur dans un format lisible comme 252 méga au lieu de 264241152,
+ISDEFAULT vaut TRUE si le paramètre est à sa valeur par défaut,
+ISMODIFIED indique si le paramètre a été modifié depuis le démarrage,
+ISDEPRECATED vaut TRUE si le paramètre est déprécié.
+
+
+--- Section 6.4 : Gérer le fichier de paramètres serveur ---
+
+L'ordre CREATE PFILE permet d'exporter le SPFILE en fichier texte.
+Syntaxe : CREATE PFILE = 'chemin/init.ora' FROM SPFILE ;
+On peut aussi créer depuis la mémoire : CREATE PFILE FROM MEMORY ;
+Ceci nécessite une connexion SYSDBA et peut être utilisé même instance arrêtée.
+
+L'ordre CREATE SPFILE permet de créer un SPFILE depuis un fichier texte.
+Syntaxe : CREATE SPFILE FROM PFILE = 'chemin/init.ora' ;
+Ou depuis la mémoire : CREATE SPFILE FROM MEMORY ;
+Si le SPFILE existe et est en cours d'utilisation, il faut d'abord arrêter la base.
+
+En cas d'erreur dans le fichier texte lors de CREATE SPFILE :
+LRM-00101 signifie un nom de paramètre inconnu.
+LRM-00116 signifie une erreur de syntaxe.
+LRM-00109 signifie que le chemin du fichier est introuvable.
+
+
+--- Section 6.5 : Gestion dynamique de la mémoire ---
+
+Pour consulter les informations sur la SGA :
+La commande SHOW SGA ou la vue V$SGA donnent des informations synthétiques.
+La vue V$SGAINFO donne des informations détaillées avec la colonne RESIZEABLE
+qui indique si une composante peut être redimensionnée dynamiquement.
+
+La vue V$MEMORY_DYNAMIC_COMPONENTS donne des informations sur la SGA et la PGA.
+Ses colonnes principales sont COMPONENT, CURRENT_SIZE, MIN_SIZE, MAX_SIZE,
+USER_SPECIFIED_SIZE, LAST_OPER_TYPE et LAST_OPER_MODE.
+
+Il existe deux modes de gestion automatique de la mémoire.
+
+La GESTION AUTOMATIQUE DE LA MÉMOIRE PARTAGÉE, ou ASMM.
+Elle est activée quand le paramètre SGA_TARGET est différent de zéro.
+Oracle gère automatiquement la répartition entre les composantes de la SGA.
+La valeur de SGA_TARGET ne peut pas dépasser SGA_MAX_SIZE.
+
+La GESTION AUTOMATIQUE DE LA MÉMOIRE, ou AMM.
+Elle est activée avec le paramètre MEMORY_TARGET.
+Oracle gère automatiquement la répartition entre la SGA et la PGA.
+La valeur ne peut pas dépasser MEMORY_MAX_TARGET.
+L'AMM est une extension de l'ASMM qui inclut la PGA.
+
+Si on modifie un paramètre géré manuellement, cela affecte la quantité disponible
+pour la gestion automatique, et Oracle rééquilibre automatiquement.
+
+
+=======================================================
+RÉCAPITULATIF RAPIDE — POINTS CLÉS À RETENIR
+=======================================================
+
+Architecture : SGA partagée, PGA privée.
+Processus : DBWn écrit sur disque, LGWR écrit les journaux, SMON récupère l'instance,
+PMON nettoie après plantage d'un processus utilisateur.
+
+Installation : préinstall, ORACLE_HOME, variables d'env, runinstaller, dbca.
+
+Réseau : listener.ora côté serveur, tnsnames.ora côté client, sqlnet.ora pour les méthodes.
+lsnrctl pour gérer le listener. Port 1521 par défaut.
+
+Outils : SQL*Plus, SQLcl amélioré, SQL Developer GUI, OEM Express local, OEM Cloud Control multi-bases.
+
+Démarrage : NOMOUNT, MOUNT, OPEN — dans cet ordre obligatoirement.
+Arrêt propre : NORMAL, TRANSACTIONAL ou IMMEDIATE avec checkpoint.
+Arrêt brutal : ABORT sans checkpoint, récupération automatique au redémarrage.
+
+Paramètres : dynamiques modifiables sans redémarrage, statiques nécessitent redémarrage.
+SCOPE MEMORY = immédiat, SCOPE SPFILE = prochain démarrage, SCOPE BOTH = les deux.
+Vues : V$PARAMETER pour la session, V$SPPARAMETER pour le SPFILE.
+Fichiers : CREATE PFILE FROM SPFILE pour exporter, CREATE SPFILE FROM PFILE pour recréer.
+
+Mémoire : SGA_TARGET pour l'ASMM, MEMORY_TARGET pour l'AMM complète.
+
+
+=======================================================
+FIN DE LA TRANSCRIPTION
+Bonne chance pour ton contrôle de demain !
+=======================================================
